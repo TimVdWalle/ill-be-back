@@ -83,9 +83,42 @@ enum CommandRunner {
         return data
     }
 
+    /// Runs `executable` and returns its exit status with its standard output
+    /// and error combined, e.g. to report why an installation failed.
+    static func execute(_ executable: URL, arguments: [String], timeout: TimeInterval) async throws -> (status: Int32, output: String) {
+        let process = makeProcess(executable, arguments: arguments)
+        let box = ProcessBox(process)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    do {
+                        let process = box.process
+                        let output = Pipe()
+                        process.standardOutput = output
+                        process.standardError = output
+                        process.standardInput = FileHandle.nullDevice
+                        try process.run()
+
+                        let timer = terminate(process, after: timeout)
+                        let data = output.fileHandleForReading.readDataToEndOfFile()
+                        process.waitUntilExit()
+                        timer.cancel()
+
+                        if process.terminationReason == .uncaughtSignal { throw CommandError.timedOut(executable.lastPathComponent) }
+                        continuation.resume(returning: (process.terminationStatus, String(decoding: data, as: UTF8.self)))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            if box.process.isRunning { box.process.terminate() }
+        }
+    }
+
     /// Starts a long-running process speaking newline-delimited JSON on its
     /// standard input and output, and hands each line to `handle` until it
-    /// returns a result.
+    /// returns a result. Cancelling the task terminates the process.
     static func converse<Result: Sendable>(
         _ executable: URL,
         arguments: [String],
@@ -93,10 +126,25 @@ enum CommandRunner {
         start: @escaping @Sendable (_ send: (Data) -> Void) -> Void,
         handle: @escaping @Sendable (_ line: Data, _ send: (Data) -> Void) throws -> Result?
     ) async throws -> Result {
+        let box = ProcessBox(makeProcess(executable, arguments: arguments))
+        return try await withTaskCancellationHandler {
+            try await converse(box, timeout: timeout, start: start, handle: handle)
+        } onCancel: {
+            if box.process.isRunning { box.process.terminate() }
+        }
+    }
+
+    private static func converse<Result: Sendable>(
+        _ box: ProcessBox,
+        timeout: TimeInterval,
+        start: @escaping @Sendable (_ send: (Data) -> Void) -> Void,
+        handle: @escaping @Sendable (_ line: Data, _ send: (Data) -> Void) throws -> Result?
+    ) async throws -> Result {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 do {
-                    let process = makeProcess(executable, arguments: arguments)
+                    let process = box.process
+                    let name = process.executableURL?.lastPathComponent ?? "Command"
                     let input = Pipe()
                     let output = Pipe()
                     process.standardInput = input
@@ -117,7 +165,11 @@ enum CommandRunner {
                     var buffer = Data()
                     while true {
                         let chunk = output.fileHandleForReading.availableData
-                        guard !chunk.isEmpty else { throw CommandError.timedOut(executable.lastPathComponent) }
+                        guard !chunk.isEmpty else {
+                            process.waitUntilExit()
+                            if process.terminationReason == .uncaughtSignal { throw CommandError.timedOut(name) }
+                            throw CommandError.failed("\(name) exited unexpectedly")
+                        }
                         buffer.append(chunk)
                         while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
                             let line = buffer[buffer.startIndex..<newline]

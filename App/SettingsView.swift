@@ -57,6 +57,13 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 480)
         .fixedSize()
+        .task {
+            // The reason ChatGPT is not set up is not persisted; find it out.
+            let chatGPT = monitor.state[.chatgpt]
+            if chatGPT.isEnabled, chatGPT.status == .signedOut, monitor.setupIssues[.chatgpt] == nil {
+                await monitor.refresh(.chatgpt)
+            }
+        }
     }
 
     @ViewBuilder
@@ -88,8 +95,27 @@ struct SettingsView: View {
                 Button("Sign Out") { Task { await monitor.signOutOfGitHub() } }
             }
         }
+        if id == .chatgpt {
+            chatGPTActions(provider: provider)
+        }
         Button("Refresh") { Task { await monitor.refresh(id) } }
-            .disabled(monitor.refreshing.contains(id))
+            .disabled(monitor.refreshing.contains(id) || (id == .chatgpt && monitor.chatGPTSetup.isRunning))
+    }
+
+    @ViewBuilder
+    private func chatGPTActions(provider: ProviderState) -> some View {
+        if monitor.chatGPTSetup.isRunning {
+            ProgressView().controlSize(.small)
+            Button("Cancel") { monitor.cancelChatGPTSetup() }
+        } else if provider.status == .signedOut {
+            if monitor.setupIssues[.chatgpt] == .missingTool {
+                Button("Install Codex…") { monitor.installCodex() }
+            } else if monitor.setupIssues[.chatgpt] == .signedOut {
+                Button("Sign In…") { monitor.signInToChatGPT() }
+            }
+        } else if provider.status == .ok {
+            Button("Sign Out") { monitor.signOutOfChatGPT() }
+        }
     }
 
     private func statusText(for provider: ProviderState) -> String {
@@ -97,6 +123,10 @@ struct SettingsView: View {
         case .copilot: "Reads your AI credits from GitHub using the session of the sign-in window."
         case .claude: "Reads your plan limits through Claude Code (`claude -p /usage`), which uses no tokens."
         case .chatgpt: "Reads your Codex limits through the Codex CLI (`codex app-server`)."
+        }
+
+        if provider.id == .chatgpt, let text = chatGPTSetupText(provider) {
+            return text
         }
 
         switch provider.status {
@@ -107,6 +137,29 @@ struct SettingsView: View {
         case .ok:
             let plan = provider.plan.map { "Signed in (\($0.capitalized) plan). " } ?? "Signed in. "
             return plan + source
+        }
+    }
+
+    private func chatGPTSetupText(_ provider: ProviderState) -> String? {
+        switch monitor.chatGPTSetup {
+        case .installing:
+            return "Installing the Codex CLI with Homebrew (or npm). This can take a few minutes…"
+        case .signingIn:
+            return "Finish signing in with ChatGPT in your browser…"
+        case .signingOut:
+            return "Signing out…"
+        case let .failed(message):
+            return "⚠︎ \(message)"
+        case .idle:
+            guard provider.status == .signedOut else { return nil }
+            switch monitor.setupIssues[.chatgpt] {
+            case .missingTool:
+                return "The Codex CLI is not installed. IllBeBack reads your Codex limits through it. Install it with Homebrew (`brew install codex`), or npm if Homebrew is missing."
+            case .signedOut:
+                return "Codex is not signed in with ChatGPT. Sign in to read your Codex limits."
+            case nil:
+                return "Checking the Codex CLI…"
+            }
         }
     }
 

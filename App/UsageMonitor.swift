@@ -4,6 +4,22 @@ import Observation
 import ServiceManagement
 import WidgetKit
 
+/// A setup step running in the background, such as signing in.
+enum SetupProgress: Equatable {
+    case idle
+    case installing
+    case signingIn
+    case signingOut
+    case failed(String)
+
+    var isRunning: Bool {
+        switch self {
+        case .installing, .signingIn, .signingOut: true
+        case .idle, .failed: false
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class UsageMonitor {
@@ -11,6 +27,10 @@ final class UsageMonitor {
 
     private(set) var state = SharedStore.load()
     private(set) var refreshing: Set<ProviderID> = []
+    /// Why providers that are not set up cannot be read; not persisted.
+    private(set) var setupIssues: [ProviderID: SetupIssue] = [:]
+    private(set) var chatGPTSetup = SetupProgress.idle
+    private var chatGPTSetupTask: Task<Void, Never>?
 
     private var refreshLoop: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
@@ -119,8 +139,10 @@ final class UsageMonitor {
         do {
             let reading = try await id.client.fetch(now: now)
             state[id].apply(reading, at: now)
-        } catch is NotSetUpError {
+            setupIssues[id] = nil
+        } catch let error as NotSetUpError {
             state[id].status = .signedOut
+            setupIssues[id] = error.issue
         } catch {
             state[id].status = .failed(error.localizedDescription)
         }
@@ -132,6 +154,49 @@ final class UsageMonitor {
         await GitHubSession.signOut()
         state[.copilot].status = .signedOut
         persist()
+    }
+
+    // MARK: - ChatGPT setup
+
+    /// Installs the Codex CLI, then refreshes ChatGPT.
+    func installCodex() {
+        runChatGPTSetup(.installing) {
+            try await CodexClient.install()
+        }
+    }
+
+    /// Opens the ChatGPT sign-in page in the browser and waits for it to complete.
+    func signInToChatGPT() {
+        runChatGPTSetup(.signingIn) {
+            try await CodexClient.signIn()
+        }
+    }
+
+    func signOutOfChatGPT() {
+        runChatGPTSetup(.signingOut) {
+            try await CodexClient.signOut()
+        }
+    }
+
+    func cancelChatGPTSetup() {
+        chatGPTSetupTask?.cancel()
+    }
+
+    private func runChatGPTSetup(_ progress: SetupProgress, _ operation: @escaping @Sendable () async throws -> Void) {
+        guard chatGPTSetupTask == nil else { return }
+        chatGPTSetup = progress
+        chatGPTSetupTask = Task {
+            do {
+                try await operation()
+                chatGPTSetup = .idle
+            } catch is CancellationError {
+                chatGPTSetup = .idle
+            } catch {
+                chatGPTSetup = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+            }
+            chatGPTSetupTask = nil
+            await refresh(.chatgpt)
+        }
     }
 
     private func persist() {

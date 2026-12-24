@@ -37,6 +37,40 @@ public extension Date {
     }
 }
 
+public extension Date {
+    /// "17:00".
+    var timeLabel: String {
+        formatted(.dateTime.hour().minute())
+    }
+
+    /// Time from `now` until this date, e.g. "2h 10m" or "45m".
+    func durationLabel(from now: Date) -> String {
+        TimeInterval.durationLabel(timeIntervalSince(now))
+    }
+}
+
+public extension TimeInterval {
+    /// E.g. "2h 10m" or "45m"; never negative.
+    static func durationLabel(_ interval: TimeInterval) -> String {
+        let minutes = Int((max(0, interval) / 60).rounded(.up))
+        let (hours, rest) = minutes.quotientAndRemainder(dividingBy: 60)
+        if hours == 0 { return "\(rest)m" }
+        return rest == 0 ? "\(hours)h" : "\(hours)h \(rest)m"
+    }
+}
+
+public extension SessionPace {
+    /// E.g. "Runs out ~15:40, 1h 20m before reset" or "~75% at reset".
+    var summary: String? {
+        if let depletionDate {
+            let early = resetDate.timeIntervalSince(depletionDate)
+            return "Runs out ~\(depletionDate.timeLabel), \(TimeInterval.durationLabel(early)) before reset"
+        }
+        guard let projectedUsage else { return nil }
+        return "~\(Int(min(projectedUsage, total).rounded()))% at reset"
+    }
+}
+
 public extension MeterUnit {
     /// "12,600" credits or "42%".
     func amount(_ value: Double) -> String {
@@ -57,6 +91,50 @@ public extension MeterUnit {
 
 public extension MeterState {
     var isShortPeriod: Bool { period != nil }
+
+    /// Compact name, e.g. "5h", "Week", "Opus week" or "Month".
+    var shortTitle: String {
+        guard let period else { return "Month" }
+        let hours = Int((period / 3600).rounded())
+        let base = switch hours {
+        case 168: "Week"
+        case ..<24: "\(hours)h"
+        default: "\(hours / 24)d"
+        }
+        // Scoped limits, e.g. "Weekly Opus limit", keep their model name.
+        let name = title
+            .replacingOccurrences(of: "Weekly ", with: "")
+            .replacingOccurrences(of: " limit", with: "")
+        guard !["weekly", "session"].contains(id), !name.isEmpty, name != title, !name.contains("-") else { return base }
+        return "\(name) \(base.lowercased())"
+    }
+
+    /// Usage now: zero for a short window that has reset since the last reading.
+    func currentUsed(at now: Date) -> Double {
+        hasReset(at: now) ? 0 : latest?.used ?? 0
+    }
+
+    func currentFraction(at now: Date) -> Double {
+        guard let latest, latest.total > 0 else { return 0 }
+        return currentUsed(at: now) / latest.total
+    }
+
+    /// When the meter resets, compactly: "2h 10m" for short windows, "Mon" for
+    /// weekly limits and "Jan 1" for monthly ones; `nil` once a short window has reset.
+    func resetShortLabel(at now: Date) -> String? {
+        guard let latest else { return nil }
+        if hasReset(at: now) { return nil }
+        guard let period else { return latest.resetDate.formatted(.dateTime.month(.abbreviated).day()) }
+        if period < 24 * 3600 { return latest.resetDate.durationLabel(from: now) }
+        return latest.resetDate.formatted(.dateTime.weekday(.abbreviated))
+    }
+}
+
+public extension ProviderState {
+    /// The busiest short window, e.g. the 5-hour limit.
+    func sessionMeter(at now: Date) -> MeterState? {
+        activeMeters.filter { !$0.forecasts }.max { $0.currentFraction(at: now) < $1.currentFraction(at: now) }
+    }
 }
 
 /// How usage is shown next to the menu bar icon.

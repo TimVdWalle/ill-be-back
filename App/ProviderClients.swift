@@ -1,8 +1,16 @@
-import Foundation
+import AppKit
 import IllBeBackKit
+
+/// What keeps a provider from being read.
+enum SetupIssue: Equatable, Sendable {
+    /// Its command line tool is not installed.
+    case missingTool
+    case signedOut
+}
 
 /// Raised when a provider is not set up, e.g. signed out or its CLI is missing.
 struct NotSetUpError: LocalizedError {
+    var issue: SetupIssue = .signedOut
     var errorDescription: String?
 }
 
@@ -24,7 +32,7 @@ extension ProviderID {
         switch self {
         case .copilot: "Sign in to GitHub from the settings."
         case .claude: "Install Claude Code and sign in with your Claude subscription (run `claude`, then `/login`)."
-        case .chatgpt: "Install the Codex CLI (`brew install codex`) and sign in with ChatGPT (`codex login`)."
+        case .chatgpt: "Install the Codex CLI and sign in with ChatGPT from the settings."
         }
     }
 }
@@ -48,7 +56,7 @@ struct CopilotClient: ProviderClient {
 struct ClaudeClient: ProviderClient {
     func fetch(now: Date) async throws -> ProviderReading {
         guard let claude = await CommandRunner.locate("claude") else {
-            throw NotSetUpError(errorDescription: "Claude Code not found")
+            throw NotSetUpError(issue: .missingTool, errorDescription: "Claude Code not found")
         }
 
         let output = try await CommandRunner.run(claude, arguments: [
@@ -70,16 +78,46 @@ struct ClaudeClient: ProviderClient {
 /// ChatGPT: the `account/rateLimits/read` request of `codex app-server`.
 struct CodexClient: ProviderClient {
     func fetch(now: Date) async throws -> ProviderReading {
-        guard let codex = await CommandRunner.locate("codex") else {
-            throw NotSetUpError(errorDescription: "Codex CLI not found")
+        let result = try await Self.request("account/rateLimits/read", params: ["excludeResetCreditDetails": true])
+        let usage = try CodexUsage.decode(from: JSONSerialization.data(withJSONObject: result))
+        guard usage.rateLimits != nil else {
+            throw NotSetUpError(errorDescription: "Codex is not signed in with ChatGPT")
         }
+        return usage.reading(now: now)
+    }
 
-        let result = try await CommandRunner.converse(codex, arguments: ["app-server"], timeout: 30) { send in
-            send(Self.message(["method": "initialize", "id": 0, "params": ["clientInfo": ["name": "illbeback", "title": "IllBeBack", "version": "1.0"]]]))
-        } handle: { line, send -> Data? in
-            guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                  let id = message["id"] as? Int
-            else { return nil }
+    private static func locate() async throws -> URL {
+        guard let codex = await CommandRunner.locate("codex") else {
+            throw NotSetUpError(issue: .missingTool, errorDescription: "Codex CLI not found")
+        }
+        return codex
+    }
+
+    /// Sends a single request to `codex app-server` and returns its result.
+    private static func request(_ method: String, params: [String: Any] = [:], timeout: TimeInterval = 30) async throws -> Any {
+        let request = message(["method": method, "id": 1, "params": params])
+        let result: UncheckedSendable = try await converse(timeout: timeout) { send in
+            send(request)
+        } handle: { message, _ in
+            guard message["id"] as? Int == 1 else { return nil }
+            guard let result = message["result"] else { throw CommandError.failed("Unexpected response from Codex") }
+            return UncheckedSendable(result)
+        }
+        return result.value
+    }
+
+    /// Starts `codex app-server`, initializes the connection, then hands every
+    /// message to `handle` until it returns a result. Errors are thrown.
+    private static func converse<Result: Sendable>(
+        timeout: TimeInterval,
+        initialized: @escaping @Sendable (_ send: (Data) -> Void) -> Void,
+        handle: @escaping @Sendable (_ message: [String: Any], _ send: (Data) -> Void) throws -> Result?
+    ) async throws -> Result {
+        let codex = try await locate()
+        return try await CommandRunner.converse(codex, arguments: ["app-server"], timeout: timeout) { send in
+            send(message(["method": "initialize", "id": 0, "params": ["clientInfo": ["name": "illbeback", "title": "IllBeBack", "version": "1.0"]]]))
+        } handle: { line, send -> Result? in
+            guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return nil }
 
             if let error = message["error"] as? [String: Any] {
                 let text = error["message"] as? String ?? "Codex returned an error"
@@ -90,27 +128,73 @@ struct CodexClient: ProviderClient {
                 throw CommandError.failed(text)
             }
 
-            switch id {
-            case 0:
+            if message["id"] as? Int == 0, message["method"] == nil {
                 send(Self.message(["method": "initialized", "params": [String: Any]()]))
-                send(Self.message(["method": "account/rateLimits/read", "id": 1, "params": ["excludeResetCreditDetails": true]]))
-                return nil
-            case 1:
-                guard let result = message["result"] else { throw CommandError.failed("Unexpected response from Codex") }
-                return try JSONSerialization.data(withJSONObject: result)
-            default:
+                initialized(send)
                 return nil
             }
+            return try handle(message, send)
         }
-
-        let usage = try CodexUsage.decode(from: result)
-        guard usage.rateLimits != nil else {
-            throw NotSetUpError(errorDescription: "Codex is not signed in with ChatGPT")
-        }
-        return usage.reading(now: now)
     }
 
     private static func message(_ object: [String: Any]) -> Data {
         (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
     }
+
+    // MARK: - Setup
+
+    /// Signs in with ChatGPT through the browser: Codex hosts the callback and
+    /// stores the credentials itself. Waits up to 10 minutes for the user.
+    static func signIn() async throws {
+        do {
+            let _: Bool = try await converse(timeout: 10 * 60) { send in
+                send(message(["method": "account/login/start", "id": 1, "params": ["type": "chatgpt"]]))
+            } handle: { message, _ in
+                if message["id"] as? Int == 1, let result = message["result"] as? [String: Any] {
+                    guard let string = result["authUrl"] as? String, let url = URL(string: string) else {
+                        throw CommandError.failed("Codex did not return a sign-in page")
+                    }
+                    DispatchQueue.main.async { NSWorkspace.shared.open(url) }
+                    return nil
+                }
+                guard message["method"] as? String == "account/login/completed",
+                      let params = message["params"] as? [String: Any]
+                else { return nil }
+                if params["success"] as? Bool == true { return true }
+                throw CommandError.failed(params["error"] as? String ?? "Sign-in did not complete")
+            }
+        } catch CommandError.timedOut where Task.isCancelled {
+            throw CancellationError()
+        } catch CommandError.timedOut {
+            throw CommandError.failed("Sign-in timed out")
+        }
+    }
+
+    static func signOut() async throws {
+        _ = try await request("account/logout")
+    }
+
+    /// Installs the Codex CLI with Homebrew or, failing that, npm.
+    static func install() async throws {
+        let command: (URL, [String])
+        if let brew = await CommandRunner.locate("brew") {
+            command = (brew, ["install", "codex"])
+        } else if let npm = await CommandRunner.locate("npm") {
+            command = (npm, ["install", "--global", "@openai/codex"])
+        } else {
+            throw CommandError.failed("Neither Homebrew nor npm was found. Install Homebrew from brew.sh, or the Codex CLI from github.com/openai/codex.")
+        }
+
+        let (status, output) = try await CommandRunner.execute(command.0, arguments: command.1, timeout: 15 * 60)
+        guard status == 0, await CommandRunner.locate("codex") != nil else {
+            let lastLine = output.split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? "unknown error"
+            throw CommandError.failed("Installing Codex failed: \(lastLine)")
+        }
+    }
+}
+
+/// Passes a JSON value, which is immutable once parsed, across concurrency domains.
+private struct UncheckedSendable: @unchecked Sendable {
+    let value: Any
+    init(_ value: Any) { self.value = value }
 }

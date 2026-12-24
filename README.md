@@ -16,7 +16,7 @@ credits run out.
 |---|---|---|
 | **GitHub Copilot** | Monthly AI credits | The private `github.com/github-copilot/chat/entitlement` endpoint, using the GitHub session of the built-in sign-in window. GitHub's official billing API only reports consumption, not the included allowance. |
 | **Claude** (Pro/Max) | 5-hour and weekly limits, in percent | Claude Code's `/usage` command (`claude -p /usage --output-format stream-json`), whose documented `usage_report` lists the subscription's rate limits. It is answered locally and uses no tokens. Requires Claude Code, signed in with your subscription. |
-| **ChatGPT** (Codex) | 5-hour and weekly Codex limits, in percent | The documented `account/rateLimits/read` request of `codex app-server`. Requires the Codex CLI (`brew install codex`), signed in with ChatGPT (`codex login`). |
+| **ChatGPT** (Codex) | 5-hour and weekly Codex limits, in percent | The documented `account/rateLimits/read` request of `codex app-server`. Requires the Codex CLI signed in with ChatGPT; both can be set up from the settings. |
 
 Anthropic's and OpenAI's admin usage APIs only cover API (Console/Platform)
 organizations, not Claude or ChatGPT subscriptions, so they are not used.
@@ -25,32 +25,48 @@ the settings.
 
 ## Features
 
-- Desktop widget (small, medium and large) showing the most important limit
-  of every enabled provider: the forecast limit with the highest usage, e.g.
-  Copilot's monthly credits or Claude's weekly limit. The outlook is:
-  - **On track** (green): projected usage stays below 90% of the limit
-  - **Reaching limit** (orange): projected usage ends up between 90% and 100%
-  - **Shortage** (red): projected usage exceeds the limit, with the expected
-    depletion day
-
-  The large widget charts the usage on each of the last 14 days, with
-  non-working days in grey and estimated days faded. Short windows (such as
-  the 5-hour limits) are not forecast; their colour reflects the current usage.
-- Menu bar app listing every limit of every enabled provider with its reset
-  time and forecast. It refreshes at most once every 15 minutes per provider
-  (including after launch or wake), unless refreshed manually. Optionally shows
-  the current and/or projected usage of each provider next to the menu bar
-  icon, e.g. `GH 42%→98%  CL 23%→61%`.
-- Configurable working days: by default every day counts, including
+- **Menu bar:** each provider's logo followed by the usage of one of its
+  limits, e.g. `42% 2h10m` after the Claude logo. By default this is the
+  5-hour limit and the time until it resets. In the settings, choose the
+  weekly/monthly limit or the most urgent one instead, and whether to show
+  the current usage, the projected usage and the countdown. Copilot has no
+  5-hour limit and always shows its monthly credits, as a percentage or in
+  credits.
+- **Panel:** clicking the menu bar item opens a bar per limit of every
+  enabled provider, with the percentage used and when it resets (`2h 10m` for
+  the 5-hour limits, `Mon` for weekly and `Jan 1` for monthly ones). A lighter
+  part of the bar shows the projected usage at the reset. A warning line only
+  appears for limits that are not on track, e.g. `5h runs out ~15:40, 1h 20m
+  before reset`; hover over a limit for the details.
+- **Desktop widget** (small, medium and large) showing the most important
+  limit of every enabled provider: the forecast limit with the highest usage,
+  e.g. Copilot's monthly credits or Claude's weekly limit. The medium and
+  large widgets also show the 5-hour limit, and the large widget charts the
+  usage on each of the last 14 days, with non-working days in grey and
+  estimated days faded.
+- **History** of the usage per day, week or month, for every forecast limit.
+- **Configurable working days:** by default every day counts, including
   weekends. Select the days that count in the settings (e.g. Monday to
   Friday).
-- Usage history per day, week or month, for every forecast limit.
+
+Usage is refreshed at most once every 15 minutes per provider (including after
+launch or wake), unless refreshed manually.
+
+### Outlook
+
+Limits are coloured by their outlook:
+
+- **On track** (green): projected usage stays below 90% of the limit
+- **Reaching limit** (orange): projected usage ends up between 90% and 100%
+- **Shortage** (red): projected usage exceeds the limit, with the expected
+  depletion day or time
 
 ## How the forecast works
 
-Providers only report the current usage, so IllBeBack records a snapshot on
-every refresh and derives the consumption per day from them. Only working days
-(every day by default, see the settings) count towards the forecast:
+Weekly and monthly limits are forecast from the usage per day. Providers only
+report the current usage, so IllBeBack records a snapshot on every refresh and
+derives the consumption per day from them. Only working days (every day by
+default, see the settings) count towards the forecast:
 
 1. Usage between two snapshots is spread evenly over the working days in
    between and the day of the later snapshot. Non-working days therefore only
@@ -71,6 +87,13 @@ every refresh and derives the consumption per day from them. Only working days
    Snapshots whose reset dates are less than an hour apart belong to the same
    period, as some providers report slightly shifting reset times.
 
+Short windows such as the 5-hour limits reset too often for a daily rate.
+Instead, the usage so far is extrapolated over the rest of the window: 30%
+used two hours into a five-hour window means about 75% at the reset. This
+starts ten minutes into the window, as earlier extrapolations swing too much.
+Their colour is the worse of this pace and the current usage (orange from
+70%, red from 90%).
+
 ## Installation
 
 IllBeBack requires macOS 14 (Sonoma) or later. Build and install it from
@@ -79,11 +102,44 @@ source (see below), or download `IllBeBack-<version>.zip` from the
 ad-hoc signed and not notarized, so remove the quarantine attribute after
 downloading: `xattr -dr com.apple.quarantine /Applications/IllBeBack.app`.
 
+## Usage
+
+1. Launch IllBeBack. Its icon appears in the menu bar.
+2. Set up the providers you use:
+   - **Copilot:** choose **Set Up…** next to GitHub Copilot in the panel and
+     sign in to GitHub.
+   - **Claude:** install [Claude Code](https://code.claude.com) and sign in
+     with your Claude subscription (`claude`, then `/login`).
+   - **ChatGPT:** choose **Set Up…** next to ChatGPT in the panel. In the
+     settings, **Install Codex…** installs the Codex CLI with Homebrew
+     (`brew install codex`, or `npm install --global @openai/codex` without
+     Homebrew), and **Sign In…** opens the ChatGPT sign-in page in your
+     browser. Codex stores the credentials itself, as `codex login` does.
+3. Use the buttons at the bottom of the panel to refresh, show the history,
+   open the settings or quit. In the settings, enable or disable providers,
+   sign out, pick the working days, launch IllBeBack at login, or choose what
+   is shown in the menu bar.
+4. Right-click the desktop, choose **Edit Widgets…**, search for
+   **IllBeBack**, and drag the small, medium or large widget onto the desktop.
+
+## Privacy
+
+- **Copilot:** the GitHub session cookie of the built-in sign-in window stays
+  in the app's WebKit data store and is only sent to github.com.
+- **Claude** and **ChatGPT:** IllBeBack runs the `claude` and `codex` command
+  line tools, which use their own stored credentials; IllBeBack never reads
+  them.
+
+Usage history (one snapshot per day and limit, for up to 400 days) is stored
+in `~/Library/Application Support/IllBeBack/state.json`.
+
+The Copilot endpoint is undocumented and the Claude and Codex interfaces are
+young, so any of them may change or stop working at any time.
+
 ## Building
 
 Building from source requires Xcode 16 or later and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-
 
 ```sh
 make install   # builds a release version and copies it to /Applications
@@ -96,6 +152,21 @@ Xcode, run `make generate` and open `IllBeBack.xcodeproj`.
 The app is ad-hoc signed and does not need an Apple Developer account. To sign
 with your own team, copy `Config/Local.xcconfig.example` to
 `Config/Local.xcconfig` and fill in your team ID.
+
+## Architecture
+
+| Path                    | Description                                                     |
+|-------------------------|-----------------------------------------------------------------|
+| `App/`                  | Menu bar app: panel, settings, provider clients, persistence    |
+| `Widget/`               | WidgetKit extension rendering the shared state                  |
+| `Shared/`               | SwiftUI helpers used by both the app and the widget             |
+| `Packages/IllBeBackKit` | Response parsing, forecasting, pace of short windows, state     |
+| `project.yml`           | XcodeGen project specification                                  |
+
+The widget runs sandboxed, which normally requires an App Group to share data
+with the app. As App Groups require a developer team, the widget instead
+reads the state file through a read-only sandbox exception for
+`~/Library/Application Support/IllBeBack/`.
 
 ## Releasing
 
@@ -116,54 +187,10 @@ The script:
 3. Waits for the release workflow, which builds a universal app and attaches
    `IllBeBack-<version>.zip` to a GitHub release.
 
-## Usage
-
-1. Launch IllBeBack. A gauge icon appears in the menu bar.
-2. Set up the providers you use:
-   - **Copilot:** choose **Sign In to GitHub…** in the menu and sign in.
-   - **Claude:** install [Claude Code](https://code.claude.com) and sign in
-     with your Claude subscription (`claude`, then `/login`).
-   - **ChatGPT:** install the Codex CLI (`brew install codex`) and sign in
-     with ChatGPT (`codex login`).
-
-   The menu then shows every limit with its reset time and forecast.
-3. Choose **Settings…** to enable or disable providers, sign out of GitHub,
-   pick the working days, launch IllBeBack at login, or choose which usage is
-   shown next to the menu bar icon. Choose **Show History…** to see the usage
-   of a limit per day (a month at a time), week or month; hover over a bar to
-   see its value.
-4. Right-click the desktop, choose **Edit Widgets…**, search for
-   **IllBeBack**, and drag the small, medium or large widget onto the desktop.
-
-## Privacy
-
-- **Copilot:** the GitHub session cookie of the built-in sign-in window stays
-  in the app's WebKit data store and is only sent to github.com.
-- **Claude** and **ChatGPT:** IllBeBack runs the `claude` and `codex` command
-  line tools, which use their own stored credentials; IllBeBack never reads
-  them.
-
-Usage history (one snapshot per day and limit, for up to 400 days) is stored
-in `~/Library/Application Support/IllBeBack/state.json`.
-
-The Copilot endpoint is undocumented and the Claude and Codex interfaces are
-young, so any of them may change or stop working at any time.
-
-## Architecture
-
-| Path                    | Description                                                    |
-|-------------------------|----------------------------------------------------------------|
-| `App/`                  | Menu bar app: sign-in, provider clients, state persistence     |
-| `Widget/`               | WidgetKit extension rendering the shared state                 |
-| `Shared/`               | SwiftUI helpers used by both the app and the widget            |
-| `Packages/IllBeBackKit` | Response parsing, forecasting, shared state                    |
-| `project.yml`           | XcodeGen project specification                                 |
-
-The widget runs sandboxed, which normally requires an App Group to share data
-with the app. As App Groups require a developer team, the widget instead
-reads the state file through a read-only sandbox exception for
-`~/Library/Application Support/IllBeBack/`.
-
 ## License
 
 Released under the [MIT License](LICENSE).
+
+The provider logos in `App/Assets.xcassets` are from
+[Simple Icons](https://simpleicons.org) (CC0). They are trademarks of their
+respective owners and are only used to identify the providers.

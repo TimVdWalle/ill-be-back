@@ -29,10 +29,18 @@ struct ProviderSummary: Identifiable {
     let latest: UsageSnapshot?
     let forecast: Forecast?
     let isStale: Bool
+    let date: Date
 
     var id: ProviderID { provider.id }
 
-    var tint: Color { meter?.tint(forecast: forecast) ?? .secondary }
+    var tint: Color { meter?.tint(forecast: forecast, now: date) ?? .secondary }
+
+    /// The busiest short window (e.g. the 5-hour limit), unless it is the main meter.
+    var session: MeterState? {
+        provider.activeMeters
+            .filter { !$0.forecasts && $0.id != meter?.id }
+            .max { $0.fractionUsed < $1.fractionUsed }
+    }
 }
 
 struct Entry: TimelineEntry {
@@ -49,7 +57,8 @@ struct Entry: TimelineEntry {
                 meter: meter,
                 latest: meter?.latest,
                 forecast: meter.flatMap { $0.forecasts ? forecaster.forecast(snapshots: $0.snapshots, now: date) : nil },
-                isStale: provider.isStale(at: date)
+                isStale: provider.isStale(at: date),
+                date: date
             )
         }
     }
@@ -68,8 +77,17 @@ struct Provider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
         let now = Date.now
-        let entry = Entry(date: now, state: SharedStore.load())
-        completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(15 * 60))))
+        let state = SharedStore.load()
+        let entry = Entry(date: now, state: state)
+        // Also refresh when a short window resets, so it no longer shows as used.
+        let nextReset = state.enabledProviders
+            .flatMap(\.activeMeters)
+            .filter { !$0.forecasts }
+            .compactMap(\.latest?.resetDate)
+            .filter { $0 > now }
+            .min()
+        let next = min(now.addingTimeInterval(15 * 60), nextReset ?? .distantFuture)
+        completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
 
@@ -149,7 +167,40 @@ struct UsageWidgetView: View {
             }
             bar(summary)
             outlook(summary)
+            if let session = summary.session, family == .systemLarge || entry.summaries.count <= 2 {
+                sessionLine(session)
+            }
         }
+    }
+
+    /// E.g. "5h 42% · out ~15:40, resets 17:00".
+    @ViewBuilder
+    private func sessionLine(_ meter: MeterState) -> some View {
+        if let latest = meter.latest {
+            let title = meter.shortTitle
+            HStack(spacing: 4) {
+                if meter.hasReset(at: entry.date) {
+                    Text("\(title) reset")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("\(title) \(meter.unit.amount(latest.used))")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(meter.tint(forecast: nil, now: entry.date))
+                    Text(sessionDetail(meter, latest: latest))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption2)
+            .monospacedDigit()
+            .lineLimit(1)
+        }
+    }
+
+    private func sessionDetail(_ meter: MeterState, latest: UsageSnapshot) -> String {
+        if let pace = meter.sessionPace(now: entry.date), let depletionDate = pace.depletionDate {
+            return "· out ~\(depletionDate.timeLabel), resets \(latest.resetDate.timeLabel)"
+        }
+        return "· resets \(latest.resetDate.timeLabel)"
     }
 
     /// Like the detailed row, with a chart of the last 14 days.
@@ -186,6 +237,12 @@ struct UsageWidgetView: View {
                         .foregroundStyle(summary.tint)
                         .fontWeight(.semibold)
                     Text(forecast.summary(resetDate: latest.resetDate, unit: meter.unit, isShortPeriod: meter.isShortPeriod))
+                        .foregroundStyle(.secondary)
+                } else if let pace = meter.sessionPace(now: entry.date), let outlook = pace.outlook, let paceSummary = pace.summary {
+                    Label(outlook.title, systemImage: outlook.symbolName)
+                        .foregroundStyle(summary.tint)
+                        .fontWeight(.semibold)
+                    Text(paceSummary)
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Resets \(latest.resetDate.resetLabel(isShortPeriod: meter.isShortPeriod))")

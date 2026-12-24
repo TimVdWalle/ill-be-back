@@ -12,14 +12,10 @@ extension Outlook {
 }
 
 extension MeterState {
-    /// The outlook colour, or a colour based on the current usage for meters without a forecast.
-    func tint(forecast: Forecast?) -> Color {
-        if let forecast { return forecast.outlook.tint }
-        switch fractionUsed {
-        case ..<0.7: return .green
-        case ..<0.9: return .orange
-        default: return .red
-        }
+    /// The outlook colour or, for meters without a forecast, the worse of the
+    /// current usage and the pace of the window.
+    func tint(forecast: Forecast?, now: Date = .now) -> Color {
+        (forecast?.outlook ?? usageOutlook(at: now)).tint
     }
 }
 

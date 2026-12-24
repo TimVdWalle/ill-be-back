@@ -25,14 +25,6 @@ public enum ProviderID: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Prefix shown next to the menu bar icon.
-    public var menuBarPrefix: String {
-        switch self {
-        case .copilot: "GH"
-        case .claude: "CL"
-        case .chatgpt: "GPT"
-        }
-    }
 }
 
 /// How a meter counts usage.

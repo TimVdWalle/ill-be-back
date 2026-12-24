@@ -53,6 +53,23 @@ final class UsageMonitor {
         return forecaster.forecast(snapshots: meter.snapshots, now: .now)
     }
 
+    /// The forecast outlook, or the usage and pace of a short window.
+    func outlook(of meter: MeterState, at now: Date) -> Outlook {
+        forecast(for: meter)?.outlook ?? meter.usageOutlook(at: now)
+    }
+
+    /// How worrying a meter is, to pick the most urgent one: its outlook first, then its usage.
+    func urgency(of meter: MeterState, at now: Date) -> Double {
+        let outlook = outlook(of: meter, at: now)
+        let rank: Double = outlook == .shortage ? 2 : outlook == .reachingQuota ? 1 : 0
+        return rank + meter.currentFraction(at: now)
+    }
+
+    /// Usage expected at the reset: the forecast, or the pace of a short window.
+    func projectedUsage(of meter: MeterState, at now: Date) -> Double? {
+        forecast(for: meter)?.projectedUsage ?? meter.sessionPace(now: now)?.projectedUsage
+    }
+
     func dailyUsage(for meter: MeterState) -> [DailyUsage] {
         forecaster.dailyUsage(snapshots: meter.snapshots, now: .now)
     }

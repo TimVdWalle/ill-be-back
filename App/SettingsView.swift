@@ -5,6 +5,8 @@ struct SettingsView: View {
     let monitor: UsageMonitor
     @Environment(\.openWindow) private var openWindow
 
+    @AppStorage(MenuBarPreferences.meterKey) private var menuBarMeter = MenuBarMeter.session
+    @AppStorage(MenuBarPreferences.showsResetKey) private var showsReset = true
     @AppStorage(MenuBarPreferences.showsUsedKey) private var showsUsed = true
     @AppStorage(MenuBarPreferences.usedFormatKey) private var usedFormat = UsageFormat.percentage
     @AppStorage(MenuBarPreferences.showsProjectedKey) private var showsProjected = false
@@ -45,13 +47,23 @@ struct SettingsView: View {
                 Toggle("Launch at login", isOn: Binding(get: { monitor.launchesAtLogin }, set: { monitor.setLaunchesAtLogin($0) }))
             }
 
-            Section("Menu Bar") {
+            Section {
+                Picker("Show", selection: $menuBarMeter) {
+                    ForEach(MenuBarMeter.allCases) { Text($0.title).tag($0) }
+                }
                 usageRow("Show current usage", isOn: $showsUsed, format: $usedFormat)
                 usageRow("Show projected usage", isOn: $showsProjected, format: $projectedFormat)
+                Toggle("Show time until the 5-hour limit resets", isOn: $showsReset)
                 ForEach(ProviderID.allCases) { id in
                     Toggle("Show \(id.title)", isOn: menuBarBinding(id))
                         .disabled(!monitor.isEnabled(id))
                 }
+            } header: {
+                Text("Menu Bar")
+            } footer: {
+                Text("Copilot has no 5-hour limit and always shows its monthly credits, as a percentage or in credits. Claude and ChatGPT only report percentages. \"Most urgent\" shows whichever limit is closest to running out.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -188,16 +200,24 @@ struct SettingsView: View {
         }
     }
 
+    /// Only Copilot counts in credits; Claude and ChatGPT report percentages,
+    /// so the format is only offered when Copilot is in the menu bar.
+    private var showsCopilotInMenuBar: Bool {
+        monitor.isEnabled(.copilot) && MenuBarPreferences.providers(from: menuBarProvidersValue).contains(.copilot)
+    }
+
     private func usageRow(_ title: String, isOn: Binding<Bool>, format: Binding<UsageFormat>) -> some View {
         HStack {
             Toggle(title, isOn: isOn)
             Spacer()
-            Picker(title, selection: format) {
-                ForEach(UsageFormat.allCases) { Text($0.title).tag($0) }
+            if showsCopilotInMenuBar {
+                Picker("Copilot as", selection: format) {
+                    ForEach(UsageFormat.allCases) { Text($0.title).tag($0) }
+                }
+                .fixedSize()
+                .disabled(!isOn.wrappedValue)
+                .help("Claude and ChatGPT only report percentages.")
             }
-            .labelsHidden()
-            .fixedSize()
-            .disabled(!isOn.wrappedValue)
         }
     }
 }

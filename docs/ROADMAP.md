@@ -31,6 +31,8 @@ Scope: fix what the Phase 0.1 review found in the app, its tests, and the projec
 
 An app icon needs a design choice, so it is not part of this phase.
 
+PRs: [the cleanup PR (#3)](https://github.com/TimVdWalle/ill-be-back/pull/3).
+
 ## Phase 1 — Idle 5-hour windows
 
 Status: agreed; not started.

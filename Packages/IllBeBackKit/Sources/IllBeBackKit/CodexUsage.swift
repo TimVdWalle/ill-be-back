@@ -52,10 +52,10 @@ public struct CodexWindow: Sendable {
     }
 
     public var title: String {
+        if seconds < 3600 { return "\(Int(seconds / 60))-minute limit" }
         let hours = Int((seconds / 3600).rounded())
         switch hours {
         case 168: return "Weekly limit"
-        case ..<1: return "\(Int(seconds / 60))-minute limit"
         case ..<24: return "\(hours)-hour limit"
         default: return "\(hours / 24)-day limit"
         }

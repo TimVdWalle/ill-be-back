@@ -210,7 +210,7 @@ public struct SharedState: Codable, Equatable, Sendable {
 
     /// The state of every provider, in a fixed order; missing ones are added disabled.
     public var allProviders: [ProviderState] {
-        ProviderID.allCases.map { id in providers.first { $0.id == id } ?? ProviderState(id: id) }
+        ProviderID.allCases.map { self[$0] }
     }
 
     public var enabledProviders: [ProviderState] {

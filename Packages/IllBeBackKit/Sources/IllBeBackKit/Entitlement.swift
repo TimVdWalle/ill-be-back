@@ -9,7 +9,6 @@ public struct Entitlement: Decodable, Sendable {
     public struct Quotas: Decodable, Sendable {
         public let resetDate: String?
         public let resetDateUtc: String?
-        public let overagesEnabled: Bool?
         public let premiumInteractionsQuota: Quota
     }
 
@@ -17,8 +16,6 @@ public struct Entitlement: Decodable, Sendable {
         public let total: Double
         public let used: Double
         public let creditsUsed: Double?
-        public let unlimited: Bool
-        public let percentRemaining: Double?
     }
 
     public static func decode(from data: Data) throws -> Entitlement {
@@ -33,18 +30,8 @@ public struct Entitlement: Decodable, Sendable {
         quotas.premiumInteractionsQuota.total
     }
 
-    public var isUnlimited: Bool {
-        quotas.premiumInteractionsQuota.unlimited
-    }
-
     public var resetDate: Date? {
-        if let resetDateUtc = quotas.resetDateUtc {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: resetDateUtc) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            if let date = formatter.date(from: resetDateUtc) { return date }
-        }
+        if let date = quotas.resetDateUtc.flatMap(ISO8601.parse) { return date }
         if let resetDate = quotas.resetDate {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withFullDate]

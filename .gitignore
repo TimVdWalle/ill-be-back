@@ -36,3 +36,9 @@ Local.xcconfig
 App/Info.plist
 Widget/Info.plist
 Widget/*.entitlements
+
+# rumdl
+.rumdl_cache/
+
+# Coverage data
+*.profraw

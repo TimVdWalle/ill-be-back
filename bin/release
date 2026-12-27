@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Publishes a release: tags the current commit and waits for the release
+# Publishes a release: runs the tests, tags the current commit, and waits for the release
 # workflow to attach the app archive to a GitHub release.
 #
 # Usage: bin/release <version>    (e.g. bin/release 1.1.0)
@@ -32,12 +32,15 @@ make test
 
 echo "==> Tagging $tag"
 git tag -a "$tag" -m "IllBeBack $version"
+pushed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 git push origin "$tag"
 
 echo "==> Waiting for the release workflow"
 run_id=""
 for _ in {1..30}; do
-  run_id="$(gh run list --repo "$REPO" --workflow release.yml --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+  # Only a run started by this push counts; a retried tag also has the old, failed run.
+  run_id="$(gh run list --repo "$REPO" --workflow release.yml --branch "$tag" --limit 5 --json databaseId,createdAt \
+    --jq "[.[] | select(.createdAt >= \"$pushed_at\")][0].databaseId // empty")"
   [[ -n "$run_id" ]] && break
   sleep 5
 done

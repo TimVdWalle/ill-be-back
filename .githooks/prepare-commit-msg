@@ -1,0 +1,52 @@
+#!/bin/zsh
+
+# Puts an emoji before the commit message's first word, the verb.
+COMMIT_MSG_FILE=$1
+
+# Verbs are ASCII; byte-wise parsing also leaves existing emoji prefixes safe.
+# The first word is capitalised, so "add" and "ADD" both match "Add".
+FIRST_WORD=$(head -n1 "$COMMIT_MSG_FILE" | LC_ALL=C awk '{print toupper(substr($1,1,1)) tolower(substr($1,2));}')
+
+# Each verb and the emoji and words that replace it.
+typeset -A emoji_map
+emoji_map=(
+    "Add" "✨ Add"
+    "Clean" "🧹 Clean"
+    "Configure" "⚙️ Configure"
+    "Correct" "✏️ Correct"
+    "Correcttypo" "✏️ Correct typo"
+    "Correct_typo" "✏️ Correct typo"
+    "Deploy" "🚀 Deploy"
+    "Document" "📝 Document"
+    "Downgrade" "⬇️ Downgrade"
+    "Experiment" "🧪 Experiment"
+    "Expand" "📈 Expand"
+    "Fix" "🕸️ Fix"
+    "Fixbug" "🕸️ Fix"
+    "Fix_bug" "🕸️ Fix"
+    "Hotfix" "🚑 Hotfix"
+    "Localize" "🌍 Localize"
+    "Move" "🚚 Move"
+    "Optimize" "⚡️ Optimize"
+    "Refactor" "🔨 Refactor"
+    "Remove" "🔥 Remove"
+    "Revert" "⏪ Revert"
+    "Secure" "🔒 Secure"
+    "Style" "💅 Style"
+    "Test" "🧪 Test"
+    "Update" "🌟 Update"
+    "Updateui" "🎨 Update UI"
+    "Update_ui" "🎨 Update UI"
+    "Update_comment" "💡 Update comment"
+    "Updatecomment" "💡 Update comment"
+    "Update_copy" "💬 Update copy"
+    "Updatecopy" "💬 Update copy"
+    "Upgrade" "⬆️ Upgrade"
+    "Tag" "🔖 Tag"
+)
+
+if [[ ${emoji_map[$FIRST_WORD]} ]]; then
+    # Writing through a temporary file works with both macOS and GNU sed.
+    sed "1s/^[[:space:]]*[^[:space:]]*[[:space:]]*/${emoji_map[$FIRST_WORD]} /" "$COMMIT_MSG_FILE" > "$COMMIT_MSG_FILE.tmp" &&
+        mv "$COMMIT_MSG_FILE.tmp" "$COMMIT_MSG_FILE"
+fi

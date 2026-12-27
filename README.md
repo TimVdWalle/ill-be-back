@@ -28,8 +28,9 @@ the settings.
 - **Menu bar:** each provider's logo followed by the usage of one of its
   limits, e.g. `42% 2h10m` after the Claude logo. By default this is the
   5-hour limit and the time until it resets. In the settings, choose the
-  weekly/monthly limit or the most urgent one instead, and whether to show
-  the current usage, the projected usage and the countdown. Copilot has no
+  weekly/monthly limit or the most urgent one instead, which providers to
+  show, and whether to show the current usage, the projected usage and the
+  countdown. Copilot has no
   5-hour limit and always shows its monthly credits, as a percentage or in
   credits.
 - **Panel:** clicking the menu bar item opens a bar per limit of every
@@ -40,8 +41,9 @@ the settings.
   before reset`; hover over a limit for the details.
 - **Desktop widget** (small, medium and large) showing the most important
   limit of every enabled provider: the forecast limit with the highest usage,
-  e.g. Copilot's monthly credits or Claude's weekly limit. The medium and
-  large widgets also show the 5-hour limit, and the large widget charts the
+  e.g. Copilot's monthly credits or Claude's weekly limit. The large widget
+  also shows the 5-hour limit, as does the medium widget with up to two
+  providers enabled. The large widget charts the
   usage on each of the last 14 days, with non-working days in grey and
   estimated days faded.
 - **History** of the usage per day, week or month, for every forecast limit.
@@ -50,7 +52,8 @@ the settings.
   Friday).
 
 Usage is refreshed at most once every 15 minutes per provider (including after
-launch or wake), unless refreshed manually.
+launch or wake), unless refreshed manually. A provider that has not been
+updated for an hour gets a clock icon in the panel.
 
 ### Outlook
 
@@ -60,39 +63,6 @@ Limits are coloured by their outlook:
 - **Reaching limit** (orange): projected usage ends up between 90% and 100%
 - **Shortage** (red): projected usage exceeds the limit, with the expected
   depletion day or time
-
-## How the forecast works
-
-Weekly and monthly limits are forecast from the usage per day. Providers only
-report the current usage, so IllBeBack records a snapshot on every refresh and
-derives the consumption per day from them. Only working days (every day by
-default, see the settings) count towards the forecast:
-
-1. Usage between two snapshots is spread evenly over the working days in
-   between and the day of the later snapshot. Non-working days therefore only
-   get usage when a snapshot was taken on them; otherwise their usage ends up
-   on the next day with a snapshot. On the first run, the usage so far is
-   spread over the working days elapsed since the start of the period. Usage
-   is only measured when the previous snapshot was taken the day before;
-   otherwise it is an estimate, which is shown as such in the history.
-2. The daily rate is a linearly weighted average of the last ten complete
-   working days. Recent days weigh more, but never more than twice as much as
-   the oldest one, so a single heavy day does not skew the forecast. Usage on
-   non-working days is ignored. Early in a period, days from the previous
-   period are used too. Days without data are filled with the average of the
-   known days.
-3. The projection is the current usage plus the daily rate for each working
-   day left until the limit resets. Copilot's monthly period ends at midnight
-   UTC on the reset date; weekly limits end on the local day they reset on.
-   Snapshots whose reset dates are less than an hour apart belong to the same
-   period, as some providers report slightly shifting reset times.
-
-Short windows such as the 5-hour limits reset too often for a daily rate.
-Instead, the usage so far is extrapolated over the rest of the window: 30%
-used two hours into a five-hour window means about 75% at the reset. This
-starts ten minutes into the window, as earlier extrapolations swing too much.
-Their colour is the worse of this pace and the current usage (orange from
-70%, red from 90%).
 
 ## Installation
 
@@ -136,6 +106,39 @@ in `~/Library/Application Support/IllBeBack/state.json`.
 The Copilot endpoint is undocumented and the Claude and Codex interfaces are
 young, so any of them may change or stop working at any time.
 
+## How the forecast works
+
+Weekly and monthly limits are forecast from the usage per day. Providers only
+report the current usage, so IllBeBack records a snapshot on every refresh and
+derives the consumption per day from them. Only working days (every day by
+default, see the settings) count towards the forecast:
+
+1. Usage between two snapshots is spread evenly over the working days in
+   between and the day of the later snapshot. Non-working days therefore only
+   get usage when a snapshot was taken on them; otherwise their usage ends up
+   on the next day with a snapshot. On the first run, the usage so far is
+   spread over the working days elapsed since the start of the period. Usage
+   is only measured when the previous snapshot was taken the day before;
+   otherwise it is an estimate, which is shown as such in the history.
+2. The daily rate is a linearly weighted average of the last ten complete
+   working days. Recent days weigh more, but never more than twice as much as
+   the oldest one, so a single heavy day does not skew the forecast. Usage on
+   non-working days is ignored. Early in a period, days from the previous
+   period are used too. Days without data are filled with the average of the
+   known days.
+3. The projection is the current usage plus the daily rate for each working
+   day left until the limit resets. Copilot's monthly period ends at midnight
+   UTC on the reset date; weekly limits end on the local day they reset on.
+   Snapshots whose reset dates are less than an hour apart belong to the same
+   period, as some providers report slightly shifting reset times.
+
+Short windows such as the 5-hour limits reset too often for a daily rate.
+Instead, the usage so far is extrapolated over the rest of the window: 30%
+used two hours into a five-hour window means about 75% at the reset. This
+starts ten minutes into the window, as earlier extrapolations swing too much.
+Their colour is the worse of this pace and the current usage (orange from
+70%, red from 90%).
+
 ## Building
 
 Building from source requires Xcode 16 or later and
@@ -152,6 +155,44 @@ Xcode, run `make generate` and open `IllBeBack.xcodeproj`.
 The app is ad-hoc signed and does not need an Apple Developer account. To sign
 with your own team, copy `Config/Local.xcconfig.example` to
 `Config/Local.xcconfig` and fill in your team ID.
+
+## Checks
+
+Run all required checks from any directory:
+
+```sh
+bin/check
+```
+
+It runs the unit tests with coverage and reports the line and region coverage
+of every `IllBeBackKit` source file, builds the app and the widget, checks
+Markdown links and whitespace, and tests the commit hook. Besides XcodeGen, it
+needs `jq`, Python 3, and [rumdl](https://github.com/rvben/rumdl) at the
+version in `.github/workflows/checks.yml`
+(`pipx install rumdl==<version>`).
+
+### Continuous integration
+
+GitHub Actions runs `bin/check` (`.github/workflows/checks.yml`) on every pull
+request and push to `main`, and shows the coverage on the run's summary page.
+On pull requests it also checks whitespace and scans the new commits for
+secrets with Gitleaks. Dependabot keeps the pinned actions up to date. When you
+upgrade Gitleaks or rumdl, update its version in the workflow; the Gitleaks
+download is checked against its published SHA-256 checksum.
+
+## Git hook setup
+
+After cloning, run from the repository root:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+This setting replaces any previously configured hooks directory for this
+repository. The hook adds an emoji to supported commit verbs, for example
+`Add notifications` becomes `✨ Add notifications`. It does not reject
+unsupported verbs, and needs `/bin/zsh`. To run only its tests:
+`python3 .githooks/test_prepare_commit_msg.py`.
 
 ## Architecture
 

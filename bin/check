@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Runs the checks of AGENTS.md, locally and in CI; CI adds a whitespace check
+# of the whole pull request and a secret scan.
+# Usage: bin/check (from any directory)
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+kit_dir="$repo_dir/Packages/IllBeBackKit"
+started=$SECONDS
+log="$(mktemp -t illbeback-check)"
+trap 'rm -f "$log"' EXIT
+
+step() { printf '\n==> %s\n' "$1"; }
+
+cd "$repo_dir"
+
+step 'Tests'
+swift test --package-path "$kit_dir" --enable-code-coverage --quiet 2>&1 | tee "$log" | grep -E 'Test run with|error|failed' || true
+grep -q 'Test run with .* passed' "$log" || { cat "$log" >&2; exit 1; }
+
+step 'Coverage of every kit file'
+# Swift reports line and region coverage; it has no branch coverage.
+# Until the coverage phase in docs/ROADMAP.md reaches 100%, gaps are reported
+# without failing the run.
+coverage_json="$(swift test --package-path "$kit_dir" --show-codecov-path)"
+jq -r --arg root "$kit_dir/Sources/IllBeBackKit/" '
+  def pct(c; n): "\(if n == 0 then 100 else c / n * 1000 | floor / 10 end)%";
+  [.data[0].files[] | select(.filename | startswith($root)) | {name: (.filename | ltrimstr($root)), lines: .summary.lines, regions: .summary.regions}] as $files
+  | if ($files | length) == 0 then error("no kit files in the coverage report") else . end
+  | ($files[] | [.name, "\(pct(.lines.covered; .lines.count)) lines", "\(pct(.regions.covered; .regions.count)) regions"]),
+    ["Total", "\(pct([$files[].lines.covered] | add; [$files[].lines.count] | add)) lines",
+     "\(pct([$files[].regions.covered] | add; [$files[].regions.count] | add)) regions"]
+  | @tsv
+' "$coverage_json" | column -t -s $'\t' | tee "$log"
+if grep -qv ' 100% lines  *100% regions' "$log"; then
+  echo 'Not every kit file is fully covered yet (reported only, see docs/ROADMAP.md).'
+fi
+
+step 'App and widget build'
+make build > "$log" 2>&1 || {
+  grep -E 'error:|BUILD FAILED' "$log" >&2 || tail -n 20 "$log" >&2
+  exit 1
+}
+echo 'Build succeeded.'
+
+step 'Markdown links'
+rumdl check --enable MD051,MD057 .
+
+step 'Whitespace in uncommitted changes'
+git diff HEAD --check
+
+step 'Commit hook'
+python3 .githooks/test_prepare_commit_msg.py
+
+printf '\nAll checks passed in %d s.\n' "$((SECONDS - started))"

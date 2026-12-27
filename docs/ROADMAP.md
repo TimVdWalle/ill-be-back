@@ -21,7 +21,7 @@ PRs: [the AI working rules PR (#2)](https://github.com/TimVdWalle/ill-be-back/pu
 
 ## Phase 0.2 — Cleanup from the first review
 
-Status: agreed; not started.
+Status: in progress on `phase/0.2-review-cleanup`, which starts from the Phase 0.1 branch.
 
 Scope: fix what the Phase 0.1 review found in the app, its tests, and the project setup, without changing what the app does:
 

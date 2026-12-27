@@ -153,6 +153,44 @@ The app is ad-hoc signed and does not need an Apple Developer account. To sign
 with your own team, copy `Config/Local.xcconfig.example` to
 `Config/Local.xcconfig` and fill in your team ID.
 
+## Checks
+
+Run all required checks from any directory:
+
+```sh
+bin/check
+```
+
+It runs the unit tests with coverage and reports the line and region coverage
+of every `IllBeBackKit` source file, builds the app and the widget, checks
+Markdown links and whitespace, and tests the commit hook. Besides XcodeGen, it
+needs `jq`, Python 3, and [rumdl](https://github.com/rvben/rumdl) at the
+version in `.github/workflows/checks.yml`
+(`pipx install rumdl==<version>`).
+
+### Continuous integration
+
+GitHub Actions runs `bin/check` (`.github/workflows/checks.yml`) on every pull
+request and push to `main`, and shows the coverage on the run's summary page.
+On pull requests it also checks whitespace and scans the new commits for
+secrets with Gitleaks. Dependabot keeps the pinned actions up to date. When you
+upgrade Gitleaks or rumdl, update its version in the workflow; the Gitleaks
+download is checked against its published SHA-256 checksum.
+
+## Git hook setup
+
+After cloning, run from the repository root:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+This setting replaces any previously configured hooks directory for this
+repository. The hook adds an emoji to supported commit verbs, for example
+`Add notifications` becomes `✨ Add notifications`. It does not reject
+unsupported verbs, and needs `/bin/zsh`. To run only its tests:
+`python3 .githooks/test_prepare_commit_msg.py`.
+
 ## Architecture
 
 | Path                    | Description                                                     |

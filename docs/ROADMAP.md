@@ -17,7 +17,7 @@ Completion criteria:
 2. The commit hook adds emojis; `bin/check` runs every check locally and in CI, with a secret scan on PRs.
 3. The owner agrees on the [product principles](PROJECT.md#product-principles) (done), the phases below (done), and the [README as the behavior description](DECISIONS.md#d002--the-readme-describes-the-behavior) (done).
 
-PRs: none yet.
+PRs: [the AI working rules PR (#2)](https://github.com/TimVdWalle/ill-be-back/pull/2).
 
 ## Phase 0.2 — Cleanup from the first review
 

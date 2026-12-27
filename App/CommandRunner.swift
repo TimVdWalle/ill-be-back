@@ -12,6 +12,25 @@ enum CommandError: LocalizedError {
     }
 }
 
+/// What a finished command returned.
+struct CommandResult: Sendable {
+    var status: Int32
+    var output: Data
+    var errorOutput: Data
+
+    /// The last non-empty line of the error output, or else of the output,
+    /// which usually says why a command failed.
+    var lastMessage: String? {
+        for data in [errorOutput, output] {
+            let line = String(decoding: data, as: UTF8.self)
+                .split(separator: "\n")
+                .last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            if let line { return line.trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+}
+
 /// Finds and runs command line tools. Apps launched from Finder do not inherit
 /// the shell's `PATH`, so common install locations are searched as well.
 enum CommandRunner {
@@ -47,72 +66,51 @@ enum CommandRunner {
         }
 
         let shell = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh")
-        guard let output = try? await run(shell, arguments: ["-lc", "command -v \(name)"], timeout: 10),
-              let path = String(data: output, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let result = try? await run(shell, arguments: ["-lc", "command -v \(name)"], timeout: 10),
+              let path = String(data: result.output, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
               path.hasPrefix("/"), fileManager.isExecutableFile(atPath: path)
         else { return nil }
         return URL(fileURLWithPath: path)
     }
 
-    /// Runs `executable` and returns its standard output.
-    static func run(_ executable: URL, arguments: [String], timeout: TimeInterval) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                do {
-                    continuation.resume(returning: try runSynchronously(executable, arguments: arguments, timeout: timeout))
-                } catch {
-                    continuation.resume(throwing: error)
-                }
-            }
-        }
-    }
-
-    private static func runSynchronously(_ executable: URL, arguments: [String], timeout: TimeInterval) throws -> Data {
-        let process = makeProcess(executable, arguments: arguments)
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-
-        let timer = terminate(process, after: timeout)
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        timer.cancel()
-
-        if process.terminationReason == .uncaughtSignal { throw CommandError.timedOut(executable.lastPathComponent) }
-        return data
-    }
-
-    /// Runs `executable` and returns its exit status with its standard output
-    /// and error combined, e.g. to report why an installation failed.
-    static func execute(_ executable: URL, arguments: [String], timeout: TimeInterval) async throws -> (status: Int32, output: String) {
-        let process = makeProcess(executable, arguments: arguments)
-        let box = ProcessBox(process)
+    /// Runs `executable` to completion. Cancelling the task terminates it.
+    static func run(_ executable: URL, arguments: [String], timeout: TimeInterval) async throws -> CommandResult {
+        let box = ProcessBox(makeProcess(executable, arguments: arguments))
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         let process = box.process
                         let output = Pipe()
+                        let errorOutput = Pipe()
                         process.standardOutput = output
-                        process.standardError = output
+                        process.standardError = errorOutput
                         process.standardInput = FileHandle.nullDevice
-                        try process.run()
+                        try box.start()
 
                         let timer = terminate(process, after: timeout)
+                        // Read the error output alongside, so neither pipe fills up and blocks the process.
+                        let errorData = DataBox()
+                        let errorRead = DispatchGroup()
+                        errorRead.enter()
+                        DispatchQueue.global(qos: .utility).async {
+                            errorData.data = errorOutput.fileHandleForReading.readDataToEndOfFile()
+                            errorRead.leave()
+                        }
                         let data = output.fileHandleForReading.readDataToEndOfFile()
+                        errorRead.wait()
                         process.waitUntilExit()
                         timer.cancel()
 
                         if process.terminationReason == .uncaughtSignal { throw CommandError.timedOut(executable.lastPathComponent) }
-                        continuation.resume(returning: (process.terminationStatus, String(decoding: data, as: UTF8.self)))
+                        continuation.resume(returning: CommandResult(status: process.terminationStatus, output: data, errorOutput: errorData.data))
                     } catch {
                         continuation.resume(throwing: error)
                     }
                 }
             }
         } onCancel: {
-            if box.process.isRunning { box.process.terminate() }
+            box.cancel()
         }
     }
 
@@ -130,7 +128,7 @@ enum CommandRunner {
         return try await withTaskCancellationHandler {
             try await converse(box, timeout: timeout, start: start, handle: handle)
         } onCancel: {
-            if box.process.isRunning { box.process.terminate() }
+            box.cancel()
         }
     }
 
@@ -149,7 +147,7 @@ enum CommandRunner {
                     let output = Pipe()
                     process.standardInput = input
                     process.standardOutput = output
-                    try process.run()
+                    try box.start()
 
                     let timer = terminate(process, after: timeout)
                     defer {
@@ -157,8 +155,10 @@ enum CommandRunner {
                         if process.isRunning { process.terminate() }
                     }
 
+                    // `write(contentsOf:)` throws instead of raising an exception
+                    // when the process has already exited; reading then reports it.
                     let send: (Data) -> Void = { message in
-                        input.fileHandleForWriting.write(message + Data("\n".utf8))
+                        try? input.fileHandleForWriting.write(contentsOf: message + Data("\n".utf8))
                     }
                     start(send)
 
@@ -207,7 +207,32 @@ enum CommandRunner {
     }
 }
 
+/// Data read on another thread; the `DispatchGroup` wait orders the access.
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}
+
+/// A process shared with a cancellation handler, which may run before the
+/// process has started.
 private final class ProcessBox: @unchecked Sendable {
     let process: Process
+    private let lock = NSLock()
+    private var isCancelled = false
+
     init(_ process: Process) { self.process = process }
+
+    /// Starts the process, unless the task was cancelled before.
+    func start() throws {
+        try lock.withLock {
+            if isCancelled { throw CancellationError() }
+            try process.run()
+        }
+    }
+
+    func cancel() {
+        lock.withLock {
+            isCancelled = true
+            if process.isRunning { process.terminate() }
+        }
+    }
 }

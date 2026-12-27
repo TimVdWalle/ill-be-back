@@ -59,7 +59,7 @@ struct ClaudeClient: ProviderClient {
             throw NotSetUpError(issue: .missingTool, errorDescription: "Claude Code not found")
         }
 
-        let output = try await CommandRunner.run(claude, arguments: [
+        let result = try await CommandRunner.run(claude, arguments: [
             "-p", "/usage",
             "--output-format", "stream-json", "--verbose",
             "--max-turns", "1",
@@ -68,7 +68,14 @@ struct ClaudeClient: ProviderClient {
         ], timeout: 60)
 
         do {
-            return try ClaudeUsage.decode(streamJSON: output).reading(now: now)
+            return try ClaudeUsage.decode(streamJSON: result.output).reading(now: now)
+        } catch ClaudeUsage.DecodingError.missingUsageReport where result.status != 0 {
+            // A failed run says why, e.g. a network error or an expired sign-in.
+            let message = result.lastMessage ?? "exit status \(result.status)"
+            if message.lowercased().contains("login") {
+                throw NotSetUpError(errorDescription: "Claude Code is not signed in: \(message)")
+            }
+            throw CommandError.failed("Claude Code failed: \(message)")
         } catch ClaudeUsage.DecodingError.missingUsageReport {
             throw NotSetUpError(errorDescription: "Claude Code is not signed in with a Claude subscription")
         }
@@ -107,9 +114,11 @@ struct CodexClient: ProviderClient {
     }
 
     /// Starts `codex app-server`, initializes the connection, then hands every
-    /// message to `handle` until it returns a result. Errors are thrown.
+    /// message to `handle` until it returns a result. Errors are thrown; with
+    /// `readsSignIn`, those about signing in mean Codex is not signed in.
     private static func converse<Result: Sendable>(
         timeout: TimeInterval,
+        readsSignIn: Bool = true,
         initialized: @escaping @Sendable (_ send: (Data) -> Void) -> Void,
         handle: @escaping @Sendable (_ message: [String: Any], _ send: (Data) -> Void) throws -> Result?
     ) async throws -> Result {
@@ -122,7 +131,7 @@ struct CodexClient: ProviderClient {
             if let error = message["error"] as? [String: Any] {
                 let text = error["message"] as? String ?? "Codex returned an error"
                 let lowercased = text.lowercased()
-                if lowercased.contains("auth") || lowercased.contains("login") || lowercased.contains("sign in") {
+                if readsSignIn, lowercased.contains("auth") || lowercased.contains("login") || lowercased.contains("sign in") {
                     throw NotSetUpError(errorDescription: "Codex is not signed in with ChatGPT")
                 }
                 throw CommandError.failed(text)
@@ -147,7 +156,8 @@ struct CodexClient: ProviderClient {
     /// stores the credentials itself. Waits up to 10 minutes for the user.
     static func signIn() async throws {
         do {
-            let _: Bool = try await converse(timeout: 10 * 60) { send in
+            // Errors while signing in are about the sign-in itself, so they are shown as they are.
+            let _: Bool = try await converse(timeout: 10 * 60, readsSignIn: false) { send in
                 send(message(["method": "account/login/start", "id": 1, "params": ["type": "chatgpt"]]))
             } handle: { message, _ in
                 if message["id"] as? Int == 1, let result = message["result"] as? [String: Any] {
@@ -185,10 +195,9 @@ struct CodexClient: ProviderClient {
             throw CommandError.failed("Neither Homebrew nor npm was found. Install Homebrew from brew.sh, or the Codex CLI from github.com/openai/codex.")
         }
 
-        let (status, output) = try await CommandRunner.execute(command.0, arguments: command.1, timeout: 15 * 60)
-        guard status == 0, await CommandRunner.locate("codex") != nil else {
-            let lastLine = output.split(separator: "\n").last(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? "unknown error"
-            throw CommandError.failed("Installing Codex failed: \(lastLine)")
+        let result = try await CommandRunner.run(command.0, arguments: command.1, timeout: 15 * 60)
+        guard result.status == 0, await CommandRunner.locate("codex") != nil else {
+            throw CommandError.failed("Installing Codex failed: \(result.lastMessage ?? "unknown error")")
         }
     }
 }

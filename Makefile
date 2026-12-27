@@ -5,7 +5,8 @@ INSTALL_DIR ?= /Applications
 VERSION ?= $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
 ARCHIVE := build/IllBeBack-$(VERSION).zip
 
-XCODEBUILD_FLAGS := $(if $(VERSION),MARKETING_VERSION=$(VERSION))
+BUILD_NUMBER := $(shell git rev-list --count HEAD 2>/dev/null)
+XCODEBUILD_FLAGS := $(if $(VERSION),MARKETING_VERSION=$(VERSION)) $(if $(BUILD_NUMBER),CURRENT_PROJECT_VERSION=$(BUILD_NUMBER))
 
 .PHONY: all generate build install package test clean
 

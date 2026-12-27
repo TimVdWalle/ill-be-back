@@ -4,20 +4,14 @@
 .LSOverride
 ._*
 
-# Xcode
+# Xcode; the project is generated from project.yml
 *.xcodeproj/
 *.xcworkspace/
-!*.xcodeproj/project.xcworkspace/
 xcuserdata/
 DerivedData/
 build/
 *.xcuserstate
-*.xccheckout
-*.moved-aside
-*.hmap
-*.ipa
-*.dSYM.zip
-*.dSYM
+*.xcresult
 
 # Swift Package Manager
 .build/

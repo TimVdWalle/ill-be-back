@@ -4,8 +4,7 @@ import Testing
 
 struct UsageHistoryTests {
     private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Brussels")!
+        var calendar = Calendar.brussels
         calendar.firstWeekday = 2
         return calendar
     }()

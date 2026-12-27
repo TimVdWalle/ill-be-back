@@ -24,7 +24,7 @@ public struct SessionPace: Equatable, Sendable {
 }
 
 extension Outlook: Comparable {
-    private var severity: Int {
+    var severity: Int {
         switch self {
         case .creditsLeft: 0
         case .reachingQuota: 1

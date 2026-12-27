@@ -1,6 +1,6 @@
 import Foundation
 
-/// A single observation of the Copilot credit counter.
+/// A single reading of a meter, as stored in the history.
 public struct UsageSnapshot: Codable, Equatable, Sendable {
     public var date: Date
     public var used: Double
@@ -38,7 +38,7 @@ public struct WorkingDays: Codable, Equatable, Hashable, Sendable {
 }
 
 /// Credits consumed on a single day.
-public struct DailyUsage: Codable, Equatable, Sendable {
+public struct DailyUsage: Equatable, Sendable {
     public var day: Date
     public var credits: Double
     /// Whether the day counts towards the daily rate (see `WorkingDays`).
@@ -55,7 +55,7 @@ public struct DailyUsage: Codable, Equatable, Sendable {
     }
 }
 
-public enum Outlook: String, Codable, Sendable {
+public enum Outlook: Sendable {
     /// Projected usage stays comfortably below the quota.
     case creditsLeft
     /// Projected usage ends up close to the quota.
@@ -64,7 +64,7 @@ public enum Outlook: String, Codable, Sendable {
     case shortage
 }
 
-public struct Forecast: Codable, Equatable, Sendable {
+public struct Forecast: Equatable, Sendable {
     /// Weighted average of credits consumed per working day.
     public var dailyRate: Double
     /// Credits expected to be used by the time the quota resets.

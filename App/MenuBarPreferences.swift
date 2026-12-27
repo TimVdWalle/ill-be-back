@@ -57,9 +57,6 @@ struct MenuBarLabel: View {
 
     @Environment(\.displayScale) private var displayScale
 
-    /// The menu bar lays out an icon and a title independently, which leaves
-    /// the symbol smaller than and misaligned with the text. Rendering both
-    /// into a single template image keeps them aligned on a shared baseline.
     /// `MenuBarExtra` only draws a plain `Image` or `Text` label, so the
     /// countdowns are kept current with a timer rather than a `TimelineView`.
     @State private var now = Date.now
@@ -91,6 +88,9 @@ struct MenuBarLabel: View {
 
     /// Each provider's logo followed by its usage, e.g. "✳︎ 42% 2h10m  ◎ 8% 4h".
     /// The logos identify the app as well, so the gauge icon is left out.
+    /// The menu bar lays out an icon and a title independently, which leaves
+    /// the symbol smaller than and misaligned with the text, so both are
+    /// rendered into a single template image on a shared baseline.
     @MainActor
     private func render(_ parts: [Part]) -> NSImage? {
         let font = NSFont.menuBarFont(ofSize: 0)
@@ -124,7 +124,7 @@ struct MenuBarLabel: View {
         case .session: return session ?? main
         case .urgent:
             guard let main, let session else { return main ?? session }
-            return monitor.urgency(of: session, at: now) > monitor.urgency(of: main, at: now) ? session : main
+            return session.urgency(using: monitor.forecaster, now: now) > main.urgency(using: monitor.forecaster, now: now) ? session : main
         }
     }
 
@@ -140,7 +140,7 @@ struct MenuBarLabel: View {
             if showsUsed {
                 values.append(usedFormat.format(meter.currentUsed(at: now), total: latest.total, unit: meter.unit))
             }
-            if showsProjected, let projected = monitor.projectedUsage(of: meter, at: now) {
+            if showsProjected, let projected = meter.projectedUsage(using: monitor.forecaster, now: now) {
                 values.append(projectedFormat.format(projected, total: latest.total, unit: meter.unit))
             }
             var usage = values.joined(separator: "→")

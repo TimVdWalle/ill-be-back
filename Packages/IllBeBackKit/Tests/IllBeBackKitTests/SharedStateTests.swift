@@ -3,11 +3,7 @@ import Testing
 @testable import IllBeBackKit
 
 struct SharedStateTests {
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Brussels")!
-        return calendar
-    }()
+    private let calendar = Calendar.brussels
 
     private let resetDate = Date(timeIntervalSince1970: 1_793_491_200)
 
@@ -65,14 +61,16 @@ struct SharedStateTests {
         let reading = ProviderReading(plan: "max", meters: [
             MeterReading(id: "session", title: "5-hour limit", unit: .percent, period: 18000, forecasts: false, used: 20, total: 100, resetDate: resetDate),
             MeterReading(id: "weekly", title: "Weekly limit", unit: .percent, period: 604_800, forecasts: true, used: 40, total: 100, resetDate: resetDate),
+            MeterReading(id: "weekly_scoped-opus", title: "Weekly Opus limit", unit: .percent, period: 604_800, forecasts: true, used: 10, total: 100, resetDate: resetDate),
         ])
         provider.apply(reading, at: date(day: 5, hour: 9), calendar: calendar)
         provider.apply(reading, at: date(day: 5, hour: 10), calendar: calendar)
 
         #expect(provider.status == .ok)
         #expect(provider.plan == "max")
-        #expect(provider.meters.map(\.id) == ["session", "weekly"])
-        #expect(provider.meters.map(\.snapshots.count) == [2, 2])
+        #expect(provider.meters.map(\.id) == ["session", "weekly", "weekly_scoped-opus"])
+        #expect(provider.meters.map(\.snapshots.count) == [2, 2, 2])
+        // The busiest forecast limit, even though the 5-hour limit is used less.
         #expect(provider.primaryMeter?.id == "weekly")
     }
 

@@ -11,14 +11,6 @@ extension Outlook {
     }
 }
 
-extension MeterState {
-    /// The outlook colour or, for meters without a forecast, the worse of the
-    /// current usage and the pace of the window.
-    func tint(forecast: Forecast?, now: Date = .now) -> Color {
-        (forecast?.outlook ?? usageOutlook(at: now)).tint
-    }
-}
-
 /// Horizontal bar showing used credits, with a lighter extension up to the projected usage.
 struct UsageBar: View {
     let used: Double

@@ -19,19 +19,19 @@ public extension Outlook {
 }
 
 public extension Forecast {
-    /// Short explanation of the outlook, e.g. "Runs out Oct 21" or "4,200 left on Nov 1".
-    func summary(resetDate: Date, unit: MeterUnit = .credits, isShortPeriod: Bool = false) -> String {
+    /// Short explanation of the outlook, e.g. "Runs out Wed, Oct 21" or "4,200 left at reset Nov 1".
+    func summary(resetDate: Date, unit: MeterUnit = .credits, withTime: Bool = false) -> String {
         if let depletionDay {
             return "Runs out \(depletionDay.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))"
         }
-        return "\(unit.amount(projectedBalance)) left at reset \(resetDate.resetLabel(isShortPeriod: isShortPeriod))"
+        return "\(unit.amount(projectedBalance)) left at reset \(resetDate.resetLabel(withTime: withTime))"
     }
 }
 
 public extension Date {
     /// "Nov 1" for monthly resets, or "Mon 17:00" for weekly and shorter windows.
-    func resetLabel(isShortPeriod: Bool) -> String {
-        isShortPeriod
+    func resetLabel(withTime: Bool) -> String {
+        withTime
             ? formatted(.dateTime.weekday(.abbreviated).hour().minute())
             : formatted(.dateTime.month(.abbreviated).day())
     }
@@ -90,13 +90,16 @@ public extension MeterUnit {
 }
 
 public extension MeterState {
-    var isShortPeriod: Bool { period != nil }
+    /// Whether the period has a fixed length, such as a week, rather than a calendar month;
+    /// its reset is shown with a time.
+    var hasFixedPeriod: Bool { period != nil }
 
     /// Compact name, e.g. "5h", "Week", "Opus week" or "Month".
     var shortTitle: String {
         guard let period else { return "Month" }
         let hours = Int((period / 3600).rounded())
         let base = switch hours {
+        case _ where period < 3600: "\(Int(period / 60))m"
         case 168: "Week"
         case ..<24: "\(hours)h"
         default: "\(hours / 24)d"

@@ -28,19 +28,14 @@ struct ProviderSummary: Identifiable {
     let meter: MeterState?
     let latest: UsageSnapshot?
     let forecast: Forecast?
+    let outlook: Outlook?
+    /// The busiest short window (e.g. the 5-hour limit), unless it is the main meter.
+    let session: MeterState?
     let isStale: Bool
-    let date: Date
 
     var id: ProviderID { provider.id }
 
-    var tint: Color { meter?.tint(forecast: forecast, now: date) ?? .secondary }
-
-    /// The busiest short window (e.g. the 5-hour limit), unless it is the main meter.
-    var session: MeterState? {
-        provider.activeMeters
-            .filter { !$0.forecasts && $0.id != meter?.id }
-            .max { $0.fractionUsed < $1.fractionUsed }
-    }
+    var tint: Color { outlook?.tint ?? .secondary }
 }
 
 struct Entry: TimelineEntry {
@@ -52,13 +47,15 @@ struct Entry: TimelineEntry {
         let forecaster = state.forecaster
         summaries = state.enabledProviders.map { provider in
             let meter = provider.primaryMeter
+            let session = provider.sessionMeter(at: date)
             return ProviderSummary(
                 provider: provider,
                 meter: meter,
                 latest: meter?.latest,
-                forecast: meter.flatMap { $0.forecasts ? forecaster.forecast(snapshots: $0.snapshots, now: date) : nil },
-                isStale: provider.isStale(at: date),
-                date: date
+                forecast: meter?.forecast(using: forecaster, now: date),
+                outlook: meter?.outlook(using: forecaster, now: date),
+                session: session?.id == meter?.id ? nil : session,
+                isStale: provider.isStale(at: date)
             )
         }
     }
@@ -185,7 +182,7 @@ struct UsageWidgetView: View {
                 } else {
                     Text("\(title) \(meter.unit.amount(latest.used))")
                         .fontWeight(.semibold)
-                        .foregroundStyle(meter.tint(forecast: nil, now: entry.date))
+                        .foregroundStyle(meter.usageOutlook(at: entry.date).tint)
                     Text(sessionDetail(meter, latest: latest))
                         .foregroundStyle(.secondary)
                 }
@@ -236,7 +233,7 @@ struct UsageWidgetView: View {
                     Label(forecast.outlook.title, systemImage: forecast.outlook.symbolName)
                         .foregroundStyle(summary.tint)
                         .fontWeight(.semibold)
-                    Text(forecast.summary(resetDate: latest.resetDate, unit: meter.unit, isShortPeriod: meter.isShortPeriod))
+                    Text(forecast.summary(resetDate: latest.resetDate, unit: meter.unit, withTime: meter.hasFixedPeriod))
                         .foregroundStyle(.secondary)
                 } else if let pace = meter.sessionPace(now: entry.date), let outlook = pace.outlook, let paceSummary = pace.summary {
                     Label(outlook.title, systemImage: outlook.symbolName)
@@ -245,7 +242,7 @@ struct UsageWidgetView: View {
                     Text(paceSummary)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Resets \(latest.resetDate.resetLabel(isShortPeriod: meter.isShortPeriod))")
+                    Text("Resets \(latest.resetDate.resetLabel(withTime: meter.hasFixedPeriod))")
                         .foregroundStyle(.secondary)
                 }
             }

@@ -3,12 +3,7 @@ import Testing
 @testable import IllBeBackKit
 
 struct ForecasterTests {
-    private let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Europe/Brussels")!
-        calendar.locale = Locale(identifier: "en_BE")
-        return calendar
-    }()
+    private let calendar = Calendar.brussels
 
     private var forecaster: Forecaster { Forecaster(calendar: calendar, workingDays: .mondayToFriday) }
 
@@ -192,7 +187,7 @@ struct ForecasterTests {
         // The window started on Oct 3: 5 on Oct 3 and 4 (spread), then 20 on Oct 5.
         #expect(forecast.history.map(\.day) == (3...6).map { day($0) })
         #expect(forecast.history.map(\.credits) == [5, 5, 20, 10])
-        // Oct 7, 8 and 9 remain before the reset day.
+        // Today and Oct 7, 8 and 9 remain before the reset day.
         #expect(forecast.remainingWorkingDays == 4)
         // Sep 26 through Oct 2 are filled with the average of 10:
         // (10 * 98 + 5 * 18 + 5 * 19 + 20 * 20) / 155.

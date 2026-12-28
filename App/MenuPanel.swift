@@ -75,7 +75,7 @@ struct MenuPanel: View {
                     meterRow(meter, now: now)
                 }
             }
-            ForEach(meters.compactMap { warning(for: $0, now: now) }, id: \.text) { warning in
+            ForEach(meters.compactMap { $0.warning(using: monitor.forecaster, now: now) }, id: \.text) { warning in
                 Label(warning.text, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(warning.outlook.tint)
@@ -85,13 +85,13 @@ struct MenuPanel: View {
 
     private func meterRow(_ meter: MeterState, now: Date) -> some View {
         let total = meter.latest?.total ?? 0
-        let tint = monitor.outlook(of: meter, at: now).tint
+        let tint = meter.outlook(using: monitor.forecaster, now: now).tint
         return GridRow {
             Text(meter.shortTitle)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 40, alignment: .leading)
-            UsageBar(used: meter.currentUsed(at: now), projected: monitor.projectedUsage(of: meter, at: now), total: total, tint: tint)
+            UsageBar(used: meter.currentUsed(at: now), projected: meter.projectedUsage(using: monitor.forecaster, now: now), total: total, tint: tint)
                 .frame(height: 6)
             Text(UsageFormat.percentage.format(meter.currentUsed(at: now), total: total, unit: meter.unit))
                 .font(.callout.weight(.semibold))
@@ -107,39 +107,14 @@ struct MenuPanel: View {
         .help(tooltip(for: meter, now: now))
     }
 
-    private struct Warning {
-        var text: String
-        var outlook: Outlook
-    }
-
-    /// A short line for limits that are not on track, e.g. "5h runs out ~15:40".
-    private func warning(for meter: MeterState, now: Date) -> Warning? {
-        guard let latest = meter.latest else { return nil }
-        if let forecast = monitor.forecast(for: meter), forecast.outlook != .creditsLeft {
-            if let day = forecast.depletionDay {
-                return Warning(text: "\(meter.shortTitle) runs out \(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))", outlook: forecast.outlook)
-            }
-            return Warning(text: "\(meter.shortTitle): ~\(UsageFormat.percentage.format(forecast.projectedUsage, total: latest.total)) used at reset", outlook: forecast.outlook)
-        }
-        if let pace = meter.sessionPace(now: now), let outlook = pace.outlook, outlook != .creditsLeft {
-            if let depletion = pace.depletionDate {
-                return Warning(text: "\(meter.shortTitle) runs out ~\(depletion.timeLabel), \(TimeInterval.durationLabel(pace.resetDate.timeIntervalSince(depletion))) before reset", outlook: outlook)
-            }
-            if let projected = pace.projectedUsage {
-                return Warning(text: "\(meter.shortTitle): ~\(Int(projected.rounded()))% used at reset", outlook: outlook)
-            }
-        }
-        return nil
-    }
-
     /// Details on hover, e.g. "Monthly credits: 16,500 of 30,000 credits · resets Jan 1".
     private func tooltip(for meter: MeterState, now: Date) -> String {
         guard let latest = meter.latest else { return meter.title }
         if meter.hasReset(at: now) { return "\(meter.title): reset at \(latest.resetDate.timeLabel)" }
-        var text = "\(meter.title): \(meter.unit.usage(used: latest.used, total: latest.total)) · resets \(latest.resetDate.resetLabel(isShortPeriod: meter.isShortPeriod))"
+        var text = "\(meter.title): \(meter.unit.usage(used: latest.used, total: latest.total)) · resets \(latest.resetDate.resetLabel(withTime: meter.hasFixedPeriod))"
         if meter.isShortWindow { text += " (\(latest.resetDate.timeLabel))" }
-        if let forecast = monitor.forecast(for: meter) {
-            text += "\n\(meter.unit.amount(forecast.dailyRate)) per day · \(forecast.summary(resetDate: latest.resetDate, unit: meter.unit, isShortPeriod: meter.isShortPeriod))"
+        if let forecast = meter.forecast(using: monitor.forecaster, now: now) {
+            text += "\n\(meter.unit.amount(forecast.dailyRate)) per day · \(forecast.summary(resetDate: latest.resetDate, unit: meter.unit, withTime: meter.hasFixedPeriod))"
         } else if let summary = meter.sessionPace(now: now)?.summary {
             text += "\nAt this pace: \(summary)"
         }

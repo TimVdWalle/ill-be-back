@@ -4,7 +4,7 @@ import Testing
 
 struct SessionPaceTests {
     private let period: TimeInterval = 5 * 3600
-    private let start = Date(timeIntervalSince1970: 1_798_120_000)
+    private let start = christmasEve
 
     private func meter(used: Double, after elapsed: TimeInterval, forecasts: Bool = false) -> MeterState {
         let snapshot = UsageSnapshot(date: start.addingTimeInterval(elapsed), used: used, total: 100, resetDate: start.addingTimeInterval(period), period: period)
@@ -49,6 +49,7 @@ struct SessionPaceTests {
 
     @Test func shortensTitles() {
         #expect(MeterState(id: "session", title: "5-hour limit", unit: .percent, period: period).shortTitle == "5h")
+        #expect(MeterState(id: "window-30m", title: "30-minute limit", unit: .percent, period: 1800).shortTitle == "30m")
         #expect(MeterState(id: "weekly", title: "Weekly limit", unit: .percent, period: 7 * 86400).shortTitle == "Week")
         #expect(MeterState(id: "weekly_scoped-opus", title: "Weekly Opus limit", unit: .percent, period: 7 * 86400).shortTitle == "Opus week")
         #expect(MeterState(id: "monthly", title: "Monthly credits", unit: .credits).shortTitle == "Month")
@@ -64,7 +65,14 @@ struct SessionPaceTests {
 
     @Test func picksBusiestSessionMeter() {
         let provider = ProviderState(id: .claude, meters: [
+            MeterState(id: "quiet", title: "Quiet limit", unit: .percent, period: period, forecasts: false, snapshots: [
+                UsageSnapshot(date: start, used: 10, total: 100, resetDate: start.addingTimeInterval(period), period: period),
+            ]),
             meter(used: 30, after: 3600),
+            // Busier, but it reset half an hour ago, so it is unused now.
+            MeterState(id: "reset", title: "Reset limit", unit: .percent, period: 3600, forecasts: false, snapshots: [
+                UsageSnapshot(date: start, used: 90, total: 100, resetDate: start.addingTimeInterval(1800), period: 3600),
+            ]),
             MeterState(id: "weekly", title: "Weekly limit", unit: .percent, period: 7 * 86400, snapshots: [
                 UsageSnapshot(date: start, used: 80, total: 100, resetDate: start.addingTimeInterval(86400)),
             ]),

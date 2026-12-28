@@ -47,7 +47,7 @@ Template:
 - Act only in your own folder. In another chat's folder, run only read-only commands such as `git status`, `git diff`, and `git log`; never edit, check out, restore, reset, stash, clean, or build there. Undoing another chat's files loses its work at once.
 - Start every task from `main`. A task that needs another task's unmerged work starts from that task's branch instead, and its PR waits until that one merges. Check the board and `git log` for the latest work, give the base and the reason under **Starts from**, and ask the owner when unsure.
 - Create the folder: `git worktree add ../ill-be-back-<task> -b <branch> <base>`. Each folder builds into its own `build/` directory.
-- Each task gets its own PR to `main`, after the owner has accepted it on their Mac.
+- Each task gets its own PR to `main`, after the owner has accepted it on their Mac. A task that started from another task's branch opens its PR only after that branch has merged, after updating from `main`. Before asking the owner to merge, check that the PR's base is `main` (`gh pr view --json baseRefName`).
 - Update `docs/STATUS.md` only on your own branch, just before its PR and after updating from `main`, so chats do not conflict over it.
 - After the merge, remove the worktree with `git worktree remove <folder>` once its working tree is clean; ask before forcing.
 
